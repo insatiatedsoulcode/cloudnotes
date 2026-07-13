@@ -9,6 +9,11 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30   # refresh token — long-lived, stored in DB
     REDIS_URL: str = "redis://localhost:6379"
 
+    # Rate limiting (F-02). On by default. Set False ONLY for load testing, where
+    # the limiter would otherwise reject synthetic traffic from a single host —
+    # you want to measure the app, not the limiter. Never disable in production.
+    RATE_LIMIT_ENABLED: bool = True
+
     # Email / SMTP — defaults match MailHog (local dev mock)
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 1025

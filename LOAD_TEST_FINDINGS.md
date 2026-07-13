@@ -228,17 +228,29 @@ Confirmed: 40 rapid single-user creates → **30× 201, 10× 429**; 8 rapid regi
 
 **This is the rate limiter working as designed — not a bug.** But it means the k6
 scripts here cannot generate meaningful load unmodified. Standard practice for
-capacity testing is to **bypass or greatly raise rate limits in a dedicated
-load-test configuration** (you're measuring the app, not the limiter). Options:
+capacity testing is to **bypass rate limits in a dedicated load-test
+configuration** (you're measuring the app, not the limiter).
 
-1. A config flag (e.g. `RATE_LIMIT_ENABLED=false` or a high multiplier when
-   `APP_ENV=loadtest`) — cleanest.
-2. Whitelist the load generator's source IP in the limiter.
-3. Pre-seed users directly in the DB **and** raise the login/IP limits.
+**Implemented:** a `RATE_LIMIT_ENABLED` setting (default `True`) wired into the
+slowapi `Limiter(enabled=...)`. Compose reads it from the environment, so:
 
-Until one of these is in place, treat the scripts as validated for connectivity
-and correctness (auth flow, `/api/v1` routing, the `created_at` index) but not yet
-for capacity numbers against the rate-limited build.
+```bash
+# Rate limiting ON (normal dev)   → default
+docker compose up -d
+# Rate limiting OFF (load testing) → override
+RATE_LIMIT_ENABLED=false docker compose up -d --build backend
+```
+
+Smoke test with the bypass (10 VUs, 20s, `/api/v1`, port 8001):
+
+| Metric | Value |
+|--------|-------|
+| Checks succeeded | **100%** (371/371) |
+| `http_req_failed` | **0.00%** |
+| p95 latency | 127 ms |
+
+Confirmed end-to-end: auth flow, `/api/v1` routing, the `created_at` index, and
+real load generation all work against the current app.
 
 ---
 

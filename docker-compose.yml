@@ -67,6 +67,11 @@ services:
       # Skip email verification in local Docker (no SMTP server running)
       AUTO_VERIFY_EMAILS: "true"
 
+      # Rate limiting stays ON by default. Disable for load testing so the
+      # limiter doesn't throttle synthetic traffic:
+      #   RATE_LIMIT_ENABLED=false docker compose up -d backend
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+
       # Human-readable logs in local; switch to "json" for CloudWatch / Datadog
       LOG_FORMAT: text
 
