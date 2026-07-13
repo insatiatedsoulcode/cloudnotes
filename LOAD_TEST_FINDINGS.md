@@ -146,7 +146,46 @@ run can be hiding a broken query, not a healthy system.
 
 ---
 
-## 6. Environment / how to reproduce
+## 6. Spike & breakpoint tests
+
+Run on the tuned build (4 workers, pool 20/worker), chaos off, notes table reset
+to 0 rows first so results reflect concurrency capacity, not table-growth.
+
+### Spike test (`loadtest/notes_spike.js`)
+Sudden burst 20 → **500 VUs** in 10s, hold 30s, drop back to 20, watch recovery.
+
+| Metric | Value | Verdict |
+|--------|-------|---------|
+| Total requests | 27,006 | |
+| Failure rate | **2.08%** | ✅ survived (< 5%) |
+| Peak throughput | 329 req/s | |
+| p95 during the shock | ~30 s | ⚠️ severe momentary latency |
+
+**Takeaway:** the app *survives* a 25× burst without crashing, but latency spikes
+hard at the instant of the shock before settling. In production this argues for
+autoscaling / a warm buffer of capacity, or rate limiting to smooth bursts.
+
+### Breakpoint test (`loadtest/notes_breakpoint.js`)
+`ramping-arrival-rate` drives offered load from 50 → 800 iters/s; `abortOnFail`
+stops the moment p95 > 2s or failures > 5% (sustained 10s).
+
+| Metric | Value |
+|--------|-------|
+| **Break point** | **~330 iters/s target (~650 req/s offered), aborted at 1m30s** |
+| Trigger | `p(95)<2000` crossed (hit 9.68s) |
+| Failure rate at break | 3.71% (still low) |
+| p95 of *successful* requests | 1.07s |
+| Dropped iterations | 9,513 (app couldn't accept the offered rate) |
+
+**Takeaway — the app breaks by getting SLOW, not by erroring.** Under overload it
+queues requests (worst case 45s) instead of rejecting them fast. Only ~3.7% errored
+even at the breaking point. This is a load-shedding gap: add **request timeouts and
+rate limiting / a concurrency cap** so the service fails fast under overload rather
+than accumulating requests users have already abandoned.
+
+---
+
+## 7. Environment / how to reproduce
 
 ```bash
 docker compose up -d
@@ -156,4 +195,5 @@ K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM=true \
 k6 run -o experimental-prometheus-rw <script>.js
 # Dashboards: http://localhost:3002 (admin/admin) → k6 → "k6 Load Test — CloudNotes"
 ```
-Scripts: `loadtest/notes_load.js` (ramping), `loadtest/notes_million.js` (sustained).
+Scripts: `loadtest/notes_load.js` (ramping), `loadtest/notes_million.js` (sustained),
+`loadtest/notes_spike.js` (spike), `loadtest/notes_breakpoint.js` (breakpoint).
