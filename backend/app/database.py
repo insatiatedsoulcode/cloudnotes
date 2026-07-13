@@ -6,9 +6,20 @@ from app.logger import get_logger
 
 log = get_logger("db")
 
-# echo=True tells SQLAlchemy to send every SQL statement to the
-# "sqlalchemy.engine" logger — you'll see the exact queries + parameters.
-engine = create_engine(settings.DATABASE_URL, echo=True)
+# echo=False under load: logging every SQL statement is a major throughput drag.
+# Flip to True locally when you need to see the exact queries + parameters.
+#
+# Connection pool is PER WORKER PROCESS. With 4 uvicorn workers, total DB
+# connections = 4 × (pool_size + max_overflow) = 4 × 20 = 80, which stays under
+# Postgres' default max_connections=100.
+engine = create_engine(
+    settings.DATABASE_URL,
+    echo=False,
+    pool_size=12,
+    max_overflow=8,
+    pool_timeout=10,
+    pool_pre_ping=True,   # drop dead connections instead of erroring on them
+)
 
 # Mask password in logs (url may be postgresql://user:pass@host/db)
 _safe_url = str(engine.url).replace(str(engine.url.password or ""), "***")
