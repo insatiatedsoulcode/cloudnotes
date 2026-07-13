@@ -58,12 +58,12 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Failed Requests",
+      "title": "Failed Request Rate",
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "thresholds": { "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 1, "thresholds": { "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 5 } ] } } },
       "targets": [
-        { "refId": "A", "expr": "sum(k6_http_req_failed_total)", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+        { "refId": "A", "expr": "sum(k6_http_reqs_total{expected_response=\"false\"}) / sum(k6_http_reqs_total) * 100", "datasource": { "type": "prometheus", "uid": "prometheus" } }
       ]
     },
     {
