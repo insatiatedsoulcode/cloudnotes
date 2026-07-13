@@ -40,6 +40,9 @@ services:
       # Connection string uses "db" — Docker's internal DNS resolves service names
       DATABASE_URL: postgresql://postgres:postgres@db:5432/cloudnotes
       APP_ENV: local
+      # DEMO CHAOS: fail this fraction of authenticated requests with 503 so load
+      # tests show a realistic error rate. 0 = disabled (normal operation).
+      CHAOS_FAILURE_RATE: "0"
     ports:
       - "8000:8000"     # expose for direct API testing (curl, Postman, /docs)
     depends_on:
