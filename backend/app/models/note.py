@@ -16,5 +16,8 @@ class Note(Base):
     # nullable=True so existing rows without an owner don't break on migration.
     # In a real migration you'd backfill then add NOT NULL.
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    # index=True → creates ix_notes_created_at. The list endpoint sorts by
+    # created_at DESC; without this index Postgres full-sorts the whole table on
+    # every call, which degrades badly as the table grows (see LOAD_TEST_FINDINGS).
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

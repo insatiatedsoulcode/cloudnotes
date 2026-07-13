@@ -185,7 +185,30 @@ than accumulating requests users have already abandoned.
 
 ---
 
-## 7. Environment / how to reproduce
+## 7. Fix applied — index on `notes.created_at`
+
+The list-query degradation from §2 is now fixed. Added `index=True` to
+`created_at` in the `Note` model (creates `ix_notes_created_at`) and created the
+same index on the running DB (`create_all()` does not add indexes to existing
+tables).
+
+Verified with `EXPLAIN ANALYZE` on 100k rows:
+
+| | Plan | Exec time |
+|--|------|-----------|
+| Before | Parallel Seq Scan + top-N Sort | **32.97 ms** |
+| After  | Index Scan Backward using `ix_notes_created_at` | **0.62 ms** |
+
+~53× faster, and the plan cost is now **bounded by `LIMIT`** — it no longer scales
+with table size, so the sustained-load p95 creep is eliminated at the source.
+
+> For existing environments, apply once:
+> `CREATE INDEX IF NOT EXISTS ix_notes_created_at ON notes (created_at);`
+> Still open (from §6): request timeouts / load shedding for overload behaviour.
+
+---
+
+## 8. Environment / how to reproduce
 
 ```bash
 docker compose up -d
