@@ -1,0 +1,15 @@
+# Auto-provisions the Prometheus datasource so Grafana works on first boot.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus            # referenced by the k6 dashboard panels
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # Required so Grafana can query native histograms produced by k6.
+      prometheusType: Prometheus
+      timeInterval: 5s
+    editable: true

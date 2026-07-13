@@ -8,8 +8,6 @@
 #   networks         →  VPC + security groups
 #   environment      →  ECS task env vars or Secrets Manager references
 
-version: "3.9"
-
 services:
 
   # ── PostgreSQL ──────────────────────────────────────────────────────────────
@@ -67,7 +65,45 @@ services:
     depends_on:
       - backend
 
+  # ── Prometheus (metrics store for k6 load tests) ────────────────────────────
+  # k6 pushes metrics here via remote-write; Grafana reads them back.
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: cloudnotes_prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      # Accept metrics pushed by k6's Prometheus remote-write output:
+      - "--web.enable-remote-write-receiver"
+      # Needed to store k6 trend metrics as native histograms:
+      - "--enable-feature=native-histograms"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"     # Prometheus UI at http://localhost:9090
+
+  # ── Grafana (live dashboards) ───────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: cloudnotes_grafana
+    environment:
+      # Dev-only creds; change for anything real.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      # Auto-provision datasource + dashboards on startup (no manual clicking):
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3002:3000"     # Grafana UI at http://localhost:3002 (3001 was in use)
+    depends_on:
+      - prometheus
+
 
 volumes:
   # Named volumes survive container restarts — unlike bind mounts they're managed by Docker
   postgres_data:
+  prometheus_data:
+  grafana_data:

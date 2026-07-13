@@ -1,0 +1,23 @@
+# Build context is the repo root; keep it lean and avoid leaking local state.
+.git
+.github
+.claude
+
+# Node / frontend
+**/node_modules
+frontend/dist
+**/.env
+**/.env.*
+
+# Python / backend
+**/__pycache__
+**/*.pyc
+backend/.venv
+backend/venv
+
+# Local-only tooling that images never need
+loadtest
+monitoring
+
+# Editor / OS cruft
+.DS_Store

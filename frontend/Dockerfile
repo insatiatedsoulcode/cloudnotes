@@ -2,10 +2,12 @@
 FROM node:20-alpine AS builder
 
 WORKDIR /app
-COPY package.json ./
+# Build context is the repo root (see docker-compose.yml), so paths are prefixed
+# with frontend/. Copy manifests first to leverage Docker layer caching.
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm install
 
-COPY . .
+COPY frontend/ ./
 
 # CLOUD ENGINEERING NOTE:
 # VITE_APP_ENV is baked into the JS bundle at build time.
@@ -24,13 +26,15 @@ FROM nginx:1.27-alpine
 # Remove default nginx config
 RUN rm /etc/nginx/conf.d/default.conf
 
-# Copy our custom config
-COPY ../nginx/nginx.conf /etc/nginx/conf.d/app.conf
+# Copy our custom config (path is relative to the repo-root build context)
+COPY nginx/nginx.conf /etc/nginx/conf.d/app.conf
 
 # Copy the React build output
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80
 
-HEALTHCHECK --interval=30s --timeout=5s \
-  CMD wget -qO- http://localhost/health || exit 1
+# Use 127.0.0.1 (not "localhost"): inside the container "localhost" can resolve
+# to IPv6 ::1 first, but nginx listens only on IPv4 (listen 80) → false failures.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s \
+  CMD wget -qO- http://127.0.0.1/health || exit 1

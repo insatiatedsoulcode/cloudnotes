@@ -3,6 +3,8 @@
 A full-stack notes app built to practice cloud engineering concepts progressively.
 
 **Stack:** React (Vite) + FastAPI + PostgreSQL
+**Auth:** JWT bearer tokens with per-user note ownership + `admin` role (RBAC)
+**Load testing / observability:** k6 → Prometheus (remote-write) → Grafana
 
 ---
 
@@ -40,6 +42,38 @@ npm run dev
 
 ---
 
+## API & Authentication
+
+All routes are mounted under `/api`. Notes endpoints require a JWT bearer token.
+
+| Method | Endpoint | Auth | Notes |
+|--------|----------|------|-------|
+| POST | `/api/auth/register` | — | JSON `{email, password}` → creates a user |
+| POST | `/api/auth/login` | — | **form-encoded** `username` (=email) + `password` → `{access_token}` |
+| GET | `/api/notes/` | Bearer | list notes |
+| POST | `/api/notes/` | Bearer | create note `{title, content}` |
+| GET | `/api/notes/{id}` | Bearer | fetch one |
+| PUT | `/api/notes/{id}` | Bearer | update (owner or `admin` only) |
+| DELETE | `/api/notes/{id}` | Bearer | delete (owner or `admin` only) |
+
+Note: login follows the OAuth2 password flow, so it takes **form fields**, not JSON.
+The `username` field holds the email. Swagger UI (`/docs`) handles this automatically.
+
+```bash
+# Register, then login to grab a token
+curl -X POST http://localhost:8000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"me@example.com","password":"secret123"}'
+
+TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
+  -d 'username=me@example.com&password=secret123' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+
+# Use the token
+curl http://localhost:8000/api/notes/ -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
 ## Phase 1 — Docker (Full Stack)
 
 ```bash
@@ -49,6 +83,8 @@ docker compose up --build
 # App at http://localhost
 # API at http://localhost:8000/docs
 # Postgres exposed at localhost:5432
+# Prometheus at http://localhost:9090
+# Grafana at http://localhost:3002  (admin / admin)
 
 # Tear down (keeps DB data in the named volume):
 docker compose down
@@ -78,6 +114,54 @@ docker images | grep cloudnotes
 # Check what's in a named volume
 docker volume inspect cloudnotes_postgres_data
 ```
+
+---
+
+## Load Testing — k6 + Prometheus + Grafana
+
+The Docker stack ships with a monitoring pipeline so you can watch load-test
+metrics live:
+
+```
+k6  ──remote-write──▶  Prometheus (:9090)  ──query──▶  Grafana (:3002)
+```
+
+### 1. Install k6
+```bash
+brew install k6            # macOS
+```
+
+### 2. Bring up the stack (includes Prometheus + Grafana)
+```bash
+docker compose up -d
+```
+
+### 3. Run the load test
+The two env vars are what stream metrics into Prometheus as native histograms
+(required for the p90/p95/p99 latency panels).
+
+```bash
+cd loadtest
+K6_PROMETHEUS_RW_SERVER_URL=http://localhost:9090/api/v1/write \
+K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM=true \
+k6 run -o experimental-prometheus-rw notes_load.js
+
+# Override the load profile without editing the script:
+#   k6 run --vus 50 --duration 2m ... notes_load.js
+# Point at a different target:
+#   k6 run -e BASE_URL=http://localhost ... notes_load.js
+```
+
+The test registers a fresh user, logs in (OAuth2 form flow), then loops
+create-note + list-notes under load.
+
+### 4. Watch the dashboard
+Open **http://localhost:3002** (admin / admin) → **Dashboards → k6 → "k6 Load
+Test — CloudNotes"**. Set the range to **Last 15 minutes**; panels refresh every
+5s. Datasource + dashboard are auto-provisioned from `monitoring/grafana/`.
+
+> Each run leaves test users/notes in Postgres. Wipe everything (DB + metrics)
+> with `docker compose down -v`.
 
 ---
 
@@ -206,24 +290,36 @@ Once set, every `git push` to `main` triggers the full pipeline.
 cloudnotes/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py          # FastAPI app, CORS, health check
-│   │   ├── config.py        # pydantic-settings (env vars)
-│   │   ├── database.py      # SQLAlchemy engine + session
-│   │   ├── models/note.py   # ORM model
-│   │   ├── schemas/note.py  # Pydantic request/response schemas
-│   │   └── routers/notes.py # CRUD endpoints
-│   ├── Dockerfile           # Multi-stage, non-root user
+│   │   ├── main.py            # FastAPI app, CORS, request logging, health check
+│   │   ├── config.py          # pydantic-settings (env vars, JWT secret/expiry)
+│   │   ├── database.py        # SQLAlchemy engine + session
+│   │   ├── logger.py          # Central logging setup (layered, to stdout)
+│   │   ├── dependencies.py    # get_current_user — JWT decode + user lookup
+│   │   ├── models/            # ORM models: note.py, user.py
+│   │   ├── schemas/           # Pydantic schemas: note.py, user.py (+ Token)
+│   │   └── routers/
+│   │       ├── auth.py        # register + login (JWT issue)
+│   │       └── notes.py       # CRUD endpoints (ownership + admin RBAC)
+│   ├── Dockerfile             # Multi-stage (python:3.12-slim), non-root user
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
 │   │   ├── App.jsx
-│   │   ├── api/notes.js     # API client (no hardcoded hostnames)
+│   │   ├── api/notes.js       # API client (no hardcoded hostnames)
 │   │   └── components/
-│   ├── Dockerfile           # Build → Nginx serve
-│   └── vite.config.js       # Dev proxy to backend
+│   ├── Dockerfile             # Build → Nginx serve (built from repo root context)
+│   └── vite.config.js         # Dev proxy to backend
 ├── nginx/
-│   └── nginx.conf           # Reverse proxy: serves SPA + proxies /api
-├── docker-compose.yml       # Local dev orchestration
+│   └── nginx.conf             # Reverse proxy: serves SPA + proxies /api + /health
+├── monitoring/                # Load-test observability (auto-provisioned)
+│   ├── prometheus.yml         # Prometheus config (remote-write receiver)
+│   └── grafana/
+│       ├── provisioning/      # Datasource + dashboard providers
+│       └── dashboards/k6.json # "k6 Load Test — CloudNotes" dashboard
+├── loadtest/
+│   └── notes_load.js          # k6 script: register → login → create/list notes
+├── docker-compose.yml         # Local dev orchestration (app + monitoring)
+├── .dockerignore              # Keeps the repo-root build context lean
 └── .github/workflows/
-    └── deploy.yml           # CI/CD: test → build → push → ECS deploy
+    └── deploy.yml             # CI/CD: test → build → push → ECS deploy
 ```
