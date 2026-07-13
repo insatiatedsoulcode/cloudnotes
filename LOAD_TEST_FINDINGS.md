@@ -211,7 +211,38 @@ with table size, so the sustained-load p95 creep is eliminated at the source.
 
 ---
 
-## 8. Environment / how to reproduce
+## 8. ⚠️ Rate limiting vs. load generation
+
+Smoke-testing the scripts against the current app surfaced an important
+interaction: the app enforces **rate limits** (F-02) that block synthetic load
+from a single host:
+
+| Limit | Effect on load tests |
+|-------|----------------------|
+| writes 30/min **per user** | shared-user script → 30× 201 then 429 (~40% failures) |
+| register ~3/min **per IP** | can't register a fresh user per VU (429 after ~3) |
+| login 5/min **per IP** | even pre-seeded users can't all log in from one host |
+
+Confirmed: 40 rapid single-user creates → **30× 201, 10× 429**; 8 rapid registers
+→ **2× 201, 6× 429**.
+
+**This is the rate limiter working as designed — not a bug.** But it means the k6
+scripts here cannot generate meaningful load unmodified. Standard practice for
+capacity testing is to **bypass or greatly raise rate limits in a dedicated
+load-test configuration** (you're measuring the app, not the limiter). Options:
+
+1. A config flag (e.g. `RATE_LIMIT_ENABLED=false` or a high multiplier when
+   `APP_ENV=loadtest`) — cleanest.
+2. Whitelist the load generator's source IP in the limiter.
+3. Pre-seed users directly in the DB **and** raise the login/IP limits.
+
+Until one of these is in place, treat the scripts as validated for connectivity
+and correctness (auth flow, `/api/v1` routing, the `created_at` index) but not yet
+for capacity numbers against the rate-limited build.
+
+---
+
+## 9. Environment / how to reproduce
 
 ```bash
 docker compose up -d
