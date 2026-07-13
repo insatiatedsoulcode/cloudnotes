@@ -46,6 +46,9 @@ limiter = Limiter(
     key_func=get_remote_address,
     default_limits=["60/minute"],
     storage_uri=settings.REDIS_URL,
+    # enabled=False makes every @limiter.limit decorator a no-op — used for load
+    # testing so synthetic traffic isn't throttled. See settings.RATE_LIMIT_ENABLED.
+    enabled=settings.RATE_LIMIT_ENABLED,
 )
 
 
