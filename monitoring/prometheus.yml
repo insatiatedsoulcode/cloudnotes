@@ -1,0 +1,12 @@
+# Prometheus receives k6 metrics via remote-write (no scraping of k6 needed).
+# The remote-write receiver + native-histogram feature are enabled via CLI flags
+# in docker-compose.yml. This file just holds global defaults.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Optionally scrape Prometheus itself so you can confirm it's alive.
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

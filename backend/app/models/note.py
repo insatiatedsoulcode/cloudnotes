@@ -17,7 +17,11 @@ class Note(Base):
     # "private": only owner + admin can read/write
     # "public" : all authenticated users can read; only owner + admin can write
     visibility = Column(String(10), nullable=False, default="private")
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    # index=True → ix_notes_created_at. The list endpoint sorts by created_at DESC;
+    # without this index Postgres full-sorts the whole table on every call, which
+    # degrades badly as the table grows (see LOAD_TEST_FINDINGS §2/§7). Created via
+    # the Alembic migration that accompanies this change.
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     # NULL = live note.  Non-NULL = soft-deleted at this timestamp.
     # All normal queries must filter WHERE deleted_at IS NULL.

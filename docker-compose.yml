@@ -113,8 +113,43 @@ services:
       backend:
         condition: service_healthy
 
+  # ── Prometheus (metrics store for k6 load tests) ────────────────────────────
+  # k6 pushes metrics here via remote-write; Grafana reads them back.
+  # See loadtest/ and LOAD_TEST_FINDINGS.md.
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: cloudnotes_prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--web.enable-remote-write-receiver"   # accept k6 remote-write
+      - "--enable-feature=native-histograms"   # store k6 trend metrics
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"     # Prometheus UI at http://localhost:9090
+
+  # ── Grafana (live k6 dashboards) ────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: cloudnotes_grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin      # dev-only creds
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3002:3000"     # Grafana UI at http://localhost:3002
+    depends_on:
+      - prometheus
+
 
 volumes:
   postgres_data:    # survives docker compose down / up
   redis_data:       # survives docker compose down / up
   uploads_data:     # uploaded file attachments
+  prometheus_data:  # k6 metrics history
+  grafana_data:     # dashboards / grafana state
